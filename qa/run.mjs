@@ -261,10 +261,17 @@ try {
   await p.click("#go-cal").catch(() => {});
   await p.evaluate(() => __gm.cal());
   const late = await p.evaluate(() => __gm.lateDays(__gm.load()));
-  check("カレンダー：取りこぼした日（第1回より後・過去7日）だけ ▶ で遊べる", (await p.locator(".cal .miss").count()) === late.length && late.every((d) => d >= "2026-11-07" && d < TODAY));
+  // カレンダーは今月だけを出す。月の初めは、取りこぼした日の一部が前の月にある（2026-12-01 に落ちた）
+  const lateHere = late.filter((d) => d.slice(0, 7) === TODAY.slice(0, 7));
+  check("カレンダー：取りこぼした日（第1回より後・過去7日）だけ ▶ で遊べる", (await p.locator(".cal .miss").count()) === lateHere.length && late.every((d) => d >= "2026-11-07" && d < TODAY), JSON.stringify([await p.locator(".cal .miss").count(), late]));
   // あとからの日を記録に作って、今日の記録・連続に数えないことを見る
   const yd = dayBefore(1);
   if (yd >= "2026-11-07") {
+    // 月の初めは、きのうが前の月にある。カレンダーを前の月へ戻してから押す
+    if (!(await p.locator(`.cal .miss[data-k="${yd}"]`).count())) {
+      await p.click("#prev");
+      check("カレンダー：前の月へ戻すと、前の月の取りこぼした日も ▶ で遊べる", (await p.locator(".cal .miss").count()) === late.length - lateHere.length);
+    }
     await p.click(`.cal .miss[data-k="${yd}"]`);
     for (let i = 0; i < 5; i++) { await solve(p); await p.click("#next"); }
     const s5 = await mem(p);
