@@ -84,11 +84,15 @@
     { id: "ratio", lv: 2, name: "件数と割合", ans: ["n"], look: "町ごとに、住んでいる人の数は同じかな。", why: "人口がちがう町を、件数のまま比べています。人口1万人あたりにすると、順位が変わります。「実数」と「割合」の両方を見ます。", src: ["shimane"] },
     { id: "multi", lv: 2, name: "いくつでも選べる質問の円", ans: ["g", "n"], look: "円グラフの%を全部足すと、いくつになるかな。", why: "いくつでも選べる質問は、足すと100%を超えます。円グラフにはできないので、棒グラフで表します。", src: ["okayama"] },
     { id: "ok2", lv: 2, name: "正しいグラフ", ans: ["ok"], ok: true, look: "目盛りは0から？ 期間・注記・%の合計はそろっている？", why: "%の合計は100%で、多くの人にかたよりなく聞いています。ウソはありません。", src: ["statk"] },
+    // ---- 2026-12-24 から出す手口（上級の種類を増やす。since。2026-12-22 に東京都・島根県・総務省統計局の資料を読んだ） ----
+    { id: "cutnw", lv: 2, name: "波線のない目盛りの省略", ans: ["y"], look: "縦の目盛りは0から？ 波線はあるかな。", why: "縦の目盛りが0から始まらないのに、省略の波線がありません。省略に気づきにくく、差が大きく見えます。", src: ["tokyo", "statk"], since: "2026-12-24" },
+    { id: "ratio2", lv: 2, name: "割合だけの比べ方", ans: ["n"], look: "町ごとに、住んでいる人の数は同じかな。", why: "割合だけを見せています。人口が少ない町は、数が少なくても割合が高く出ます。「実数」と「割合」の両方を見ます。", src: ["shimane"], since: "2026-12-24" },
+    { id: "ok3", lv: 2, name: "正しいグラフ", ans: ["ok"], ok: true, look: "目盛りは0から？ 期間・注記・%の合計はそろっている？", why: "目盛りは0から、期間も長く取っていて、見出しも数字どおりです。ウソはありません。", src: ["statk"], since: "2026-12-24" },
   ];
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
-  const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
+  const kindsOf = (lv, date) => KINDS.filter((k) => k.lv === lv && (!date || !k.since || k.since <= date)).map((k) => k.id);
   // 手口帳：正しいグラフは3つを1つにまとめる
-  const BOOK = ["cut", "area", "pie", "period", "pair", "sample", "cutl", "ratio", "multi", "ok"];
+  const BOOK = ["cut", "area", "pie", "period", "pair", "sample", "cutl", "ratio", "multi", "ok", "cutnw", "ratio2"]; // 12-24 に cutnw・ratio2 を最後に足した（手口帳の並びは変えない）
   const bookId = (id) => (BY[id] && BY[id].ok ? "ok" : id);
   // 2段目「どんな手口？」の分け方（KINDS とは別に置く。KINDS を変えると過去の日の問題が変わるため）。手口を足したら GRP にも足す
   const GROUPS = {
@@ -96,7 +100,7 @@
     pick: { name: "切り取り・比べ方", sub: "期間・聞いた人・比べる数を都合よく選ぶ" },
     whole: { name: "形と合計", sub: "絵の面積・%の合計で量をまちがえさせる" },
   };
-  const GRP = { cut: "scale", pair: "scale", cutl: "scale", period: "pick", sample: "pick", ratio: "pick", area: "whole", pie: "whole", multi: "whole" };
+  const GRP = { cut: "scale", pair: "scale", cutl: "scale", cutnw: "scale", period: "pick", sample: "pick", ratio: "pick", ratio2: "pick", area: "whole", pie: "whole", multi: "whole" };
 
   // ---- 1つずつの作り方：{ head:見出し, title, unit, spec:見せるグラフ, fix:直したグラフ, note, fixNote, real:本当は } ----
   function barVals(R, n, lo, hi, spread) { const base = roundTo(ri(R, lo, hi), magOf(hi)); return Array.from({ length: n }, () => Math.max(1, roundTo(base * (1 + ri(R, -spread[0], spread[1]) / 100), magOf(base) >= 5 ? magOf(base) : 1))); }
@@ -193,6 +197,19 @@
       return { title: q, unit: "%", head: `${q}：答えの内わけ`, spec: { type: "pie", labels: opts, pcts }, fix: { type: "bar", cats: opts, vals: pcts, ymin: 0, ymax: 100, ticks: [0, 25, 50, 75, 100] }, fixUnit: "%",
         note: `いくつでも選べる質問。町の人${fmt(roundTo(ri(R, 400, 1500), 10))}人に聞きました（数字は架空）。`, real: `足すと${sum}%。いくつでも選べるので、ひとりが2つ以上答えています。たとえば「${top}」は${Math.max(...pcts)}%の人が選びました。` };
     },
+    cutnw(R) { // 波線のない省略：cut と同じ作りで、省略の波線だけが無い
+      const p = MAKE.cut(R);
+      return { ...p, spec: { ...p.spec, wave: false }, real: `${p.real}波線がないので、省略に気づきにくいグラフです。` };
+    },
+    ratio2(R) { // 割合だけ：人口がいちばん少ない町が割合はいちばん高い。実数ではいちばん少ない
+      const [what, unit, claim] = pick(R, RATIO), towns = pickN(R, CATS.town, 3), pops = [ri(R, 10, 16), ri(R, 5, 8), ri(R, 1, 2)], base = ri(R, 12, 60);
+      const rates = [base, base * (1 + ri(R, 8, 15) / 100), base * (1 + ri(R, 30, 60) / 100)].map((v) => Math.round(v * 10) / 10);
+      const cnt = pops.map((p, i) => Math.round(p * rates[i])), bi = 2;
+      return { title: what, unit: `${unit}（人口1万人あたり）`, head: `${towns[bi]}は${what}の割合がいちばん高い。${claim}！`, spec: { type: "bar", cats: towns, vals: rates, ...axis(0, Math.max(...rates)) },
+        fix: { type: "bar", cats: towns, vals: cnt, ...axis(0, Math.max(...cnt)) }, fixUnit: unit, note: `人口：${towns.map((t, i) => `${t} ${pops[i]}万人`).join("・")}（数字は架空）`,
+        real: `${towns[bi]}は人口が${pops[bi]}万人と少なく、${what}は${cnt[bi]}${unit}で、3つの町でいちばん少ないです。割合だけでなく、実数も見ます。` };
+    },
+    ok3(R) { return MAKE.ok1(R); },
     ok2(R) {
       const [q, all] = pick(R, ASK), opts = pickN(R, all, 4), pcts = []; let left = 100;
       for (let i = 0; i < 4; i++) { const v = i === 3 ? left : Math.max(4, Math.min(left - 4 * (3 - i), ri(R, 10, 40))); pcts.push(v); left -= v; }
@@ -213,15 +230,20 @@
     const zones = zonesOf(p.spec);
     return Object.assign(p, { tag, kind: id, lv: k.lv, name: k.name, ans: k.ans, look: k.look, why: k.why, src: k.src.map((s) => SRC[s]), ok: !!k.ok, grp: k.ok ? null : GRP[id] || null, zones });
   }
+  // 上級の種類を回して選ぶ（shared-workflows の template/parts/data/hardPick.js の写し。incidents/2026-12-22-hard-kinds-repeat.md）。2026-12-24 から。それより前の日は前のまま。
+  // むずかしい手口は7つ。日ごとに3つを回して出し、前の日の上級と重ならない。今日のむずかしい1問は、上級の3つのほかから選ぶ。
+  function hardPick(date, pool, extra, n) { const ord = (a) => a.slice().sort((x, y) => seedOf("hard-order:" + x) - seedOf("hard-order:" + y)), p = ord(pool), e = ord(extra || []); while (p.length < 2 * n && e.length) p.push(e.shift()); const s = (Math.floor(Date.parse(date) / 864e5) * n) % p.length; return Array.from({ length: Math.min(n, p.length) }, (_, i) => p[(s + i) % p.length]); }
+  const HARD_ROT_FROM = "2026-12-24", hardWin = (date) => hardPick(date, kindsOf(2, date), [], 3);
   // 今日の5問（やさしい2・ふつう2・むずかしい1）
   function dailyTags(date) {
-    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0), 2), n = pickN(R, kindsOf(1), 2), h = pickN(R, kindsOf(2), 1);
+    const R = rng(seedOf("day:" + date)), e = pickN(R, kindsOf(0, date), 2), n = pickN(R, kindsOf(1, date), 2), h = pickN(R, date >= HARD_ROT_FROM ? kindsOf(2, date).filter((x) => !hardWin(date).includes(x)) : kindsOf(2, date), 1);
     if (BY[e[0]].ok) e.reverse(); // 1問目はウソのあるグラフにする（はじめての人が仕組みをつかめるように）
     return [...e, ...n, ...h].map((id, i) => `${id}|${date}:d${i}`);
   }
   // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）
   function hardTags(date) {
-    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
+    if (date >= HARD_ROT_FROM) return hardWin(date).map((id, i) => `${id}|${date}:h${i}`);
+    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2, date).filter((x) => x !== dh), 3);
     return h.map((id, i) => `${id}|${date}:h${i}`);
   }
 

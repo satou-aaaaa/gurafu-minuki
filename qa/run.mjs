@@ -36,6 +36,14 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
     if (S.type === "pie" && S.pcts.some((v) => !(v > 0))) no(k.id, "円に0以下");
     if (/^(人|店|か所|台|個|本|冊|杯|束)$/.test(P.unit) && [S, P.fixUnit ? null : F].filter(Boolean).flatMap((g) => [g, ...(g.sub || [])]).some((g) => g.vals && g.vals.some((v) => !Number.isInteger(v)))) no(k.id, "数える物（店・か所など）に小数");
     switch (k.id) {
+      case "cutnw": { const mx = Math.max(...S.vals), mn = Math.min(...S.vals), vis = (mx - S.ymin) / (mn - S.ymin), said = +P.head.match(/の(\d+)倍/)[1];
+        if (!(S.wave === false && S.ymin > 0 && S.ymin < mn)) no(k.id, "波線なしで省いていない");
+        if (!(vis >= 2.5 && Math.abs(said - vis) <= 0.6)) no(k.id, "見た目の倍と見出しが合わない");
+        if (!(mx / mn < 1.2)) no(k.id, "本当の差が大きすぎる");
+        if (F.ymin !== 0) no(k.id, "直したグラフが0から"); break; }
+      case "ratio2": { const r = S.vals, c = F.vals; if (!(r[2] > Math.max(r[0], r[1]) && c[2] < Math.min(c[0], c[1]))) no(k.id, "割合と件数で順位が逆にならない"); if (!/人口/.test(P.note)) no(k.id, "注記に人口が無い"); if (!P.fixUnit) no(k.id, "実数の単位が無い"); break; }
+      case "ok3": case "ok1": { if (S.ymin !== 0 || S.vals.length < 10) no(k.id, "0から・長い期間でない"); const p = +P.head.match(/(\d+)%/)[1], v = S.vals; if (Math.abs(p - Math.abs(v[v.length - 1] / v[0] - 1) * 100) > 0.6) no(k.id, "見出しの%がちがう");
+        if ((v[v.length - 1] > v[0]) !== /増えた/.test(P.head)) no(k.id, "増えた・へったが逆"); break; }
       case "cut": { const mx = Math.max(...S.vals), mn = Math.min(...S.vals), vis = (mx - S.ymin) / (mn - S.ymin), said = +P.head.match(/の(\d+)倍/)[1];
         if (!(S.wave && S.ymin > 0 && S.ymin < mn)) no(k.id, "波線で省いていない");
         if (!(vis >= 2.5 && Math.abs(said - vis) <= 0.6)) no(k.id, "見た目の倍と見出しが合わない");
@@ -54,21 +62,24 @@ const sum = (a) => a.reduce((x, y) => x + y, 0);
       case "sample": { const n = +P.note.match(/(\d+)人/)[1]; if (!(n <= 30 && S.pcts[0] >= 80 && F.pcts[0] < S.pcts[0] && sum(F.pcts) === 100 && sum(S.pcts) === 100)) no(k.id, "少ない人・かたよりの形"); break; }
       case "ratio": { const c = S.vals, r = F.vals; if (!(c[2] > Math.max(c[0], c[1]) && r[2] < Math.min(r[0], r[1]))) no(k.id, "件数と割合で順位が逆にならない"); if (!/人口/.test(P.note)) no(k.id, "注記に人口が無い"); break; }
       case "ok0": { const mx = Math.max(...S.vals), mn = Math.min(...S.vals); if (S.ymin !== 0) no(k.id, "0から始まらない"); const m = P.head.match(/約([\d.]+)倍/); if (m && Math.abs(+m[1] - mx / mn) > 0.06) no(k.id, "見出しの倍がちがう"); if (!m && !P.head.startsWith(S.cats[S.vals.indexOf(mx)])) no(k.id, "見出しの店がちがう"); break; }
-      case "ok1": { if (S.ymin !== 0 || S.vals.length < 10) no(k.id, "0から・長い期間でない"); const p = +P.head.match(/(\d+)%/)[1], v = S.vals; if (Math.abs(p - Math.abs(v[v.length - 1] / v[0] - 1) * 100) > 0.6) no(k.id, "見出しの%がちがう");
-        if ((v[v.length - 1] > v[0]) !== /増えた/.test(P.head)) no(k.id, "増えた・へったが逆"); break; }
       case "ok2": { if (sum(S.pcts) !== 100) no(k.id, "100%でない"); const m = P.head.match(/「(.+)」で(\d+)%/); if (!m || +m[2] !== Math.max(...S.pcts) || S.labels[S.pcts.indexOf(+m[2])] !== m[1]) no(k.id, "見出しがちがう"); if (+P.note.match(/([\d,]+)人/)[1].replace(/,/g, "") < 500) no(k.id, "聞いた人が少ない"); break; }
     }
     if (!G.svg(S).startsWith("<svg") || (F && !G.svg(F).startsWith("<svg"))) no(k.id, "絵が作れない");
   }
   check(`手口ごとに${N}問作り、見せたグラフはウソ・直したグラフと「本当は」は正しい（数え直し）`, Object.keys(bad).length === 0, JSON.stringify(bad));
   check("問題の種類が十分にある（300種類以上。好きなだけ遊べる）", seen.size >= 300 * G.KINDS.length, seen.size);
-  check("手口帳は手口9つ＋正しいグラフ", G.BOOK.length === 10 && G.BOOK.every((b) => b === "ok" || G.BY[b]));
+  check("手口帳は手口11＋正しいグラフ（12-24 に cutnw・ratio2 を最後に足した）", G.BOOK.length === 12 && G.BOOK.every((b) => b === "ok" || G.BY[b]) && G.BOOK.slice(0, 10).join() === "cut,area,pie,period,pair,sample,cutl,ratio,multi,ok");
   check("どの手口にも出どころ（公的機関の資料）がある", G.KINDS.every((k) => k.src.length && k.src.every((s) => G.SRC[s] && /^https:\/\//.test(G.SRC[s][1]))));
   check("同じ種なら同じ問題（どの端末でも同じ）", G.KINDS.every((k) => JSON.stringify(G.make(k.id + "|z")) === JSON.stringify(G.make(k.id + "|z"))));
   // 押せる所は幅320pxの画面（グラフの幅 約264px）でも44px以上
   const sc = 264 / G.W, tooSmall = [];
   for (const k of G.KINDS) for (const z of G.make(k.id + "|z").zones) if (z.w * sc < 44 || z.h * sc < 44) tooSmall.push(`${k.id}:${z.id}`);
   check("グラフの押せる所は幅320pxでも44px以上", tooSmall.length === 0, tooSmall.join(","));
+}
+{ // 上級の種類を足した（〜12-23 は4・12-24 から7）。12-24 から上級は回して選び、前の日の上級と同じ種類が出ない。12-23 までの上級は作ったときのまま
+  let ov = 0, pk = null;
+  for (let i = 0; i < 400; i++) { const d = new Date(Date.parse("2026-12-24") + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map((t) => t.split("|")[0]); if (pk) ov += ks.filter((k) => pk.includes(k)).length; pk = ks; }
+  check(`上級の手口を足した（12-23 は ${G.kindsOf(2, "2026-12-23").length}・12-24 から ${G.kindsOf(2, "2026-12-24").length}）・12-24 以降は前の日の上級と同じ手口が ${ov} 回・12-23 までの上級は元のまま`, G.kindsOf(2, "2026-12-23").length === 4 && G.kindsOf(2, "2026-12-24").length === 7 && ov === 0 && ["2026-12-22", "2026-12-23"].map((d) => G.hardTags(d).join(" ")).join(";") === "cutl|2026-12-22:h0 ratio|2026-12-22:h1 ok2|2026-12-22:h2;ratio|2026-12-23:h0 cutl|2026-12-23:h1 ok2|2026-12-23:h2", ["2026-12-22", "2026-12-23"].map((d) => G.hardTags(d).join(" ")).join(";"));
 }
 { // 今日の5問・上級（3年分）
   const bad = []; let honest = 0;
@@ -228,7 +239,7 @@ try {
 
   // 手口帳
   await p.click("#back"); await p.click("#go-dex");
-  check("手口帳：見つけた手口に説明と出どころ、まだのものは「まだ」", await p.locator(".bk:not(.no) .srcs a").count() >= 1 && await p.locator(".bk").count() === 10);
+  check("手口帳：見つけた手口に説明と出どころ、まだのものは「まだ」", await p.locator(".bk:not(.no) .srcs a").count() >= 1 && await p.locator(".bk").count() === 12);
   await p.click(".bk button");
   const pk = await p.evaluate(() => __gm.load().runs.p.list.map((t) => t.split("|")[0]));
   check("手口帳から、その手口だけで練習できる", pk.length === 5 && new Set(pk.map((x) => G.bookId(x))).size === 1);
